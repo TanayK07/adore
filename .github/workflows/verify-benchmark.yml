@@ -54,7 +54,7 @@ jobs:
       - name: ros2_pulse passes
         shell: bash
         run: |
-          source /opt/ros/jazzy/setup.bash; SOURCE_DIRECTORY=$PWD bash tools/ros_topic_benchmark.sh | tee out.txt; test ${PIPESTATUS[0]} = 0
+          source /opt/ros/jazzy/setup.bash; ros2 daemon stop; SOURCE_DIRECTORY=$PWD bash tools/ros_topic_benchmark.sh | tee out.txt; test ${PIPESTATUS[0]} = 0
           grep -q "Source: ros2_pulse" out.txt; ls /tmp/tmp.* 2>/dev/null && exit 1 || true
       - name: ros2_pulse fails under the minimum rate
         shell: bash

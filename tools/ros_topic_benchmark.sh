@@ -187,7 +187,7 @@ fi
 
 # Check if topic exists first
 print_info "Checking if topic exists: $ROS_BENCHMARK_TOPIC"
-if ! ros2 topic list | grep -q "^${ROS_BENCHMARK_TOPIC}$"; then
+if [ "$ROS_BENCHMARK_SOURCE" = "topic_hz" ] && ! ros2 topic list | grep -q "^${ROS_BENCHMARK_TOPIC}$"; then
     print_error "Topic $ROS_BENCHMARK_TOPIC is not available"
     print_info "Available topics:"
     ros2 topic list
