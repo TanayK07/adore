@@ -28,6 +28,16 @@ jobs:
               ])
           PY
           sed 's/-r/-r/; s/Node(package.*//' adore_scenarios/simulation_scenarios/simulation_test.launch.py > adore_scenarios/simulation_scenarios/nosub.launch.py
+      - name: control, unmodified upstream script with a cold ros2 daemon
+        continue-on-error: true
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          curl -fsSL https://raw.githubusercontent.com/eclipse-adore/adore/develop/tools/ros_topic_benchmark.sh -o tools/upstream.sh
+          set +e; for i in 1 2 3 4; do ros2 daemon stop; SOURCE_DIRECTORY=$PWD bash tools/upstream.sh > c.txt 2>&1; echo "control $i exit $?: $(grep -E 'not available|PASSED|FAILED' c.txt)"; done || true
+      - name: warm up the ros2 daemon
+        shell: bash
+        run: source /opt/ros/jazzy/setup.bash; ros2 daemon start; sleep 3; ros2 topic list
       - name: topic_hz (default)
         shell: bash
         run: source /opt/ros/jazzy/setup.bash; SOURCE_DIRECTORY=$PWD bash tools/ros_topic_benchmark.sh
