@@ -1,0 +1,58 @@
+name: verify benchmark
+on: {push: {branches: ['temporary/**']}}
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    container: ros:jazzy
+    strategy:
+      fail-fast: false
+      matrix:
+        repo: [ros2, ros2-testing]
+    steps:
+      - uses: actions/checkout@v4
+      - shell: bash
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq ros-jazzy-demo-nodes-cpp ros-jazzy-rmw-fastrtps-cpp python3-pytest > /dev/null
+          mkdir -p adore_scenarios/simulation_scenarios
+          cat > adore_scenarios/simulation_scenarios/simulation_test.launch.py <<'PY'
+          from launch import LaunchDescription
+          from launch.actions import ExecuteProcess
+          from launch_ros.actions import Node
+          T = '/ego_vehicle/vehicle_state/dynamic'
+          def generate_launch_description():
+              return LaunchDescription([
+                  ExecuteProcess(cmd=['ros2', 'topic', 'pub', '-r', '20', T, 'std_msgs/msg/String', '{data: hi}']),
+                  Node(package='demo_nodes_cpp', executable='listener', name='a', remappings=[('chatter', T)]),
+                  Node(package='demo_nodes_cpp', executable='listener', name='b', remappings=[('chatter', T)]),
+              ])
+          PY
+          sed 's/-r/-r/; s/Node(package.*//' adore_scenarios/simulation_scenarios/simulation_test.launch.py > adore_scenarios/simulation_scenarios/nosub.launch.py
+      - name: topic_hz (default)
+        shell: bash
+        run: source /opt/ros/jazzy/setup.bash; SOURCE_DIRECTORY=$PWD bash tools/ros_topic_benchmark.sh
+      - name: ros2_pulse requested, not installed -> falls back
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash; sed -i 's/^export ROS_BENCHMARK_SOURCE=.*/export ROS_BENCHMARK_SOURCE=ros2_pulse/' adore.env
+          SOURCE_DIRECTORY=$PWD bash tools/ros_topic_benchmark.sh | tee out.txt; test ${PIPESTATUS[0]} = 0; grep -q "not installed" out.txt
+      - name: install ros2_pulse from ${{ matrix.repo }}
+        shell: bash
+        run: |
+          grep -rl packages.ros.org/ros2 /etc/apt/sources.list.d/ /usr/share/ros-apt-source 2>/dev/null | xargs sed -i 's#packages.ros.org/ros2/ubuntu#packages.ros.org/${{ matrix.repo }}/ubuntu#; s#packages.ros.org/ros2 #packages.ros.org/${{ matrix.repo }} #'
+          apt-get update -qq; apt-get install -y -qq ros-jazzy-ros2-pulse > /dev/null; dpkg -s ros-jazzy-ros2-pulse | grep Version
+      - name: ros2_pulse passes
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash; SOURCE_DIRECTORY=$PWD bash tools/ros_topic_benchmark.sh | tee out.txt; test ${PIPESTATUS[0]} = 0
+          grep -q "Source: ros2_pulse" out.txt; ls /tmp/tmp.* 2>/dev/null && exit 1 || true
+      - name: ros2_pulse fails under the minimum rate
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash; sed -i 's/^export ROS_BENCHMARK_MIN_RATE=.*/export ROS_BENCHMARK_MIN_RATE=30/' adore.env
+          if SOURCE_DIRECTORY=$PWD bash tools/ros_topic_benchmark.sh | tee out.txt; test ${PIPESTATUS[0]} = 0; then echo "should have failed"; exit 1; fi; grep -q "below minimum" out.txt
+      - name: no subscriber in the scenario -> clear error
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash; sed -i 's/^export ROS_BENCHMARK_SCENARIO=.*/export ROS_BENCHMARK_SCENARIO=nosub.launch.py/' adore.env
+          if SOURCE_DIRECTORY=$PWD bash tools/ros_topic_benchmark.sh | tee out.txt; test ${PIPESTATUS[0]} = 0; then echo "should have failed"; exit 1; fi; grep -q "no node of the scenario received" out.txt
